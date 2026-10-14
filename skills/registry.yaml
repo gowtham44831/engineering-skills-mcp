@@ -1,0 +1,43 @@
+# Skill registry. Edits take effect on the next request; no restart needed.
+# Each key is the skill ID (lowercase letters, digits, hyphens). `path` is relative to this directory.
+skills:
+  spring-boot:
+    name: Spring Boot Engineering
+    description: Standards for Spring Boot services
+    version: 1.0.0
+    enabled: true
+    tags:
+      - java
+      - spring
+      - backend
+    task_types:
+      - backend_implementation
+      - code_review
+    path: spring-boot/SKILL.md
+
+  karate:
+    name: Karate API Testing
+    description: Standards for Karate API tests
+    version: 1.0.0
+    enabled: true
+    tags:
+      - api
+      - testing
+      - qa
+    task_types:
+      - api_regression
+      - test_generation
+    path: karate/SKILL.md
+
+  architecture-review:
+    name: Architecture Review
+    description: Distributed systems architecture review
+    version: 1.0.0
+    enabled: true
+    tags:
+      - architecture
+      - scalability
+      - reliability
+    task_types:
+      - architecture_review
+    path: architecture-review/SKILL.md
