@@ -1,0 +1,417 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Engineering Skills - Admin</title>
+<style>
+  :root { color-scheme: light; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #1a1a1a;
+    background: #f5f6f8;
+  }
+  header {
+    padding: 12px 20px;
+    background: #1f2937;
+    color: #fff;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  header h1 { font-size: 16px; margin: 0; font-weight: 600; }
+  header .token-box { display: flex; gap: 8px; align-items: center; }
+  header input[type="password"] {
+    padding: 6px 8px;
+    border-radius: 4px;
+    border: 1px solid #4b5563;
+    background: #111827;
+    color: #fff;
+    width: 220px;
+  }
+  header button {
+    padding: 6px 10px;
+    border-radius: 4px;
+    border: none;
+    background: #374151;
+    color: #fff;
+    cursor: pointer;
+  }
+  header button:hover { background: #4b5563; }
+  .layout {
+    display: flex;
+    height: calc(100vh - 53px);
+  }
+  .sidebar {
+    width: 300px;
+    border-right: 1px solid #ddd;
+    background: #fff;
+    overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+  }
+  .sidebar .new-btn {
+    margin: 12px;
+    padding: 10px;
+    background: #2563eb;
+    color: #fff;
+    border: none;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .sidebar .new-btn:hover { background: #1d4ed8; }
+  .skill-item {
+    padding: 10px 14px;
+    border-bottom: 1px solid #eee;
+    cursor: pointer;
+  }
+  .skill-item:hover { background: #f0f4ff; }
+  .skill-item.active { background: #e0e9ff; }
+  .skill-item.disabled { opacity: 0.5; }
+  .skill-item .name { font-weight: 600; font-size: 14px; }
+  .skill-item .id { font-size: 12px; color: #6b7280; }
+  .main {
+    flex: 1;
+    overflow-y: auto;
+    padding: 24px;
+  }
+  .empty-state { color: #6b7280; font-size: 14px; }
+  form { max-width: 760px; }
+  .field { margin-bottom: 14px; }
+  .field label {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    margin-bottom: 4px;
+    color: #374151;
+  }
+  .field input[type="text"],
+  .field textarea {
+    width: 100%;
+    padding: 8px 10px;
+    border: 1px solid #d1d5db;
+    border-radius: 6px;
+    font-size: 14px;
+    font-family: inherit;
+  }
+  .field textarea { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; resize: vertical; }
+  .field .hint { font-size: 12px; color: #6b7280; margin-top: 2px; }
+  .row { display: flex; gap: 16px; }
+  .row .field { flex: 1; }
+  .checkbox-field { display: flex; align-items: center; gap: 8px; }
+  .checkbox-field label { margin-bottom: 0; }
+  .actions { display: flex; gap: 10px; margin-top: 18px; align-items: center; }
+  .actions button {
+    padding: 9px 16px;
+    border-radius: 6px;
+    border: none;
+    cursor: pointer;
+    font-size: 14px;
+  }
+  .btn-primary { background: #2563eb; color: #fff; }
+  .btn-primary:hover { background: #1d4ed8; }
+  .btn-danger { background: #dc2626; color: #fff; }
+  .btn-danger:hover { background: #b91c1c; }
+  #status { font-size: 13px; }
+  #status.error { color: #b91c1c; }
+  #status.ok { color: #15803d; }
+</style>
+</head>
+<body>
+<header>
+  <h1>Engineering Skills &mdash; Admin</h1>
+  <div class="token-box">
+    <input id="token-input" type="password" placeholder="Bearer token (optional)" />
+    <button id="token-save">Save token</button>
+  </div>
+</header>
+<div class="layout">
+  <div class="sidebar">
+    <button class="new-btn" id="new-skill-btn">+ New skill</button>
+    <div id="skill-list"></div>
+  </div>
+  <div class="main">
+    <div id="empty-state" class="empty-state">Select a skill on the left, or create a new one.</div>
+    <form id="skill-form" style="display:none">
+      <div class="field">
+        <label for="f-id">ID</label>
+        <input type="text" id="f-id" placeholder="my-skill-id" />
+        <div class="hint">Lowercase letters, digits, hyphens. Cannot be changed after creation.</div>
+      </div>
+      <div class="field">
+        <label for="f-name">Name</label>
+        <input type="text" id="f-name" />
+      </div>
+      <div class="field">
+        <label for="f-description">Description</label>
+        <input type="text" id="f-description" />
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="f-tags">Tags (comma-separated)</label>
+          <input type="text" id="f-tags" placeholder="java, spring, backend" />
+        </div>
+        <div class="field">
+          <label for="f-task-types">Task types (comma-separated)</label>
+          <input type="text" id="f-task-types" placeholder="backend_implementation, code_review" />
+        </div>
+      </div>
+      <div class="row">
+        <div class="field">
+          <label for="f-version">Version</label>
+          <input type="text" id="f-version" placeholder="1.0.0" />
+        </div>
+        <div class="field checkbox-field">
+          <input type="checkbox" id="f-enabled" checked />
+          <label for="f-enabled">Enabled</label>
+        </div>
+      </div>
+      <div class="field">
+        <label for="f-content">SKILL.md content</label>
+        <textarea id="f-content" rows="20"></textarea>
+      </div>
+      <div class="actions">
+        <button type="submit" class="btn-primary" id="save-btn">Save</button>
+        <button type="button" class="btn-danger" id="delete-btn">Delete</button>
+        <span id="status"></span>
+      </div>
+    </form>
+  </div>
+</div>
+<script>
+(function () {
+  "use strict";
+
+  var TEMPLATE = [
+    "# <Skill Name>",
+    "",
+    "## Purpose",
+    "",
+    "Describe what this skill helps an agent accomplish and when it applies.",
+    "",
+    "## Applicability",
+    "",
+    "- Task types / situations where this skill should be used.",
+    "",
+    "## Step-by-step workflow",
+    "",
+    "1. ...",
+    "2. ...",
+    "3. ...",
+    "",
+    "## Engineering rules",
+    "",
+    "- Rule 1",
+    "- Rule 2",
+    "",
+    "## Expected outputs",
+    "",
+    "Describe the artifacts or results the agent should produce.",
+    "",
+    "## Acceptance criteria",
+    "",
+    "- Criterion 1",
+    "- Criterion 2",
+    ""
+  ].join("\n");
+
+  var state = { skills: [], currentId: null, isNew: false };
+
+  var el = {
+    tokenInput: document.getElementById("token-input"),
+    tokenSave: document.getElementById("token-save"),
+    skillList: document.getElementById("skill-list"),
+    newBtn: document.getElementById("new-skill-btn"),
+    emptyState: document.getElementById("empty-state"),
+    form: document.getElementById("skill-form"),
+    id: document.getElementById("f-id"),
+    name: document.getElementById("f-name"),
+    description: document.getElementById("f-description"),
+    tags: document.getElementById("f-tags"),
+    taskTypes: document.getElementById("f-task-types"),
+    version: document.getElementById("f-version"),
+    enabled: document.getElementById("f-enabled"),
+    content: document.getElementById("f-content"),
+    deleteBtn: document.getElementById("delete-btn"),
+    status: document.getElementById("status")
+  };
+
+  function getToken() {
+    return sessionStorage.getItem("skillsAdminToken") || "";
+  }
+
+  el.tokenInput.value = getToken();
+
+  el.tokenSave.addEventListener("click", function () {
+    sessionStorage.setItem("skillsAdminToken", el.tokenInput.value.trim());
+    setStatus("Token saved.", false);
+    loadSkills();
+  });
+
+  function setStatus(message, isError) {
+    el.status.textContent = message || "";
+    el.status.className = isError ? "error" : message ? "ok" : "";
+  }
+
+  function authHeaders(extra) {
+    var headers = Object.assign({}, extra || {});
+    var token = getToken();
+    if (token) headers["Authorization"] = "Bearer " + token;
+    return headers;
+  }
+
+  function api(path, options) {
+    options = options || {};
+    options.headers = authHeaders(options.headers);
+    return fetch(path, options).then(function (response) {
+      if (response.status === 204) return null;
+      return response.json().then(function (body) {
+        if (!response.ok) {
+          var detail = (body && body.detail) || response.statusText;
+          throw new Error(detail);
+        }
+        return body;
+      });
+    });
+  }
+
+  function splitCsv(value) {
+    return value
+      .split(",")
+      .map(function (s) { return s.trim(); })
+      .filter(function (s) { return s.length > 0; });
+  }
+
+  function renderSkillList() {
+    el.skillList.textContent = "";
+    state.skills.forEach(function (skill) {
+      var item = document.createElement("div");
+      item.className = "skill-item" + (skill.enabled ? "" : " disabled") +
+        (skill.id === state.currentId ? " active" : "");
+
+      var name = document.createElement("div");
+      name.className = "name";
+      name.textContent = skill.name;
+
+      var id = document.createElement("div");
+      id.className = "id";
+      id.textContent = skill.id + (skill.enabled ? "" : " (disabled)");
+
+      item.appendChild(name);
+      item.appendChild(id);
+      item.addEventListener("click", function () { selectSkill(skill.id); });
+      el.skillList.appendChild(item);
+    });
+  }
+
+  function loadSkills() {
+    api("/api/admin/skills")
+      .then(function (body) {
+        state.skills = body.skills;
+        renderSkillList();
+      })
+      .catch(function (err) { setStatus(err.message, true); });
+  }
+
+  function showForm() {
+    el.emptyState.style.display = "none";
+    el.form.style.display = "block";
+  }
+
+  function selectSkill(id) {
+    api("/api/admin/skills/" + encodeURIComponent(id))
+      .then(function (skill) {
+        state.currentId = id;
+        state.isNew = false;
+        renderSkillList();
+        showForm();
+        el.id.value = skill.id;
+        el.id.disabled = true;
+        el.name.value = skill.name;
+        el.description.value = skill.description;
+        el.tags.value = skill.tags.join(", ");
+        el.taskTypes.value = skill.task_types.join(", ");
+        el.version.value = skill.version;
+        el.enabled.checked = skill.enabled;
+        el.content.value = skill.content;
+        el.deleteBtn.style.display = "inline-block";
+        setStatus("", false);
+      })
+      .catch(function (err) { setStatus(err.message, true); });
+  }
+
+  function newSkill() {
+    state.currentId = null;
+    state.isNew = true;
+    renderSkillList();
+    showForm();
+    el.id.value = "";
+    el.id.disabled = false;
+    el.name.value = "";
+    el.description.value = "";
+    el.tags.value = "";
+    el.taskTypes.value = "";
+    el.version.value = "1.0.0";
+    el.enabled.checked = true;
+    el.content.value = TEMPLATE;
+    el.deleteBtn.style.display = "none";
+    setStatus("", false);
+  }
+
+  el.newBtn.addEventListener("click", newSkill);
+
+  el.form.addEventListener("submit", function (event) {
+    event.preventDefault();
+    var payload = {
+      name: el.name.value.trim(),
+      description: el.description.value.trim(),
+      version: el.version.value.trim() || "1.0.0",
+      enabled: el.enabled.checked,
+      tags: splitCsv(el.tags.value),
+      task_types: splitCsv(el.taskTypes.value),
+      content: el.content.value
+    };
+
+    var request;
+    if (state.isNew) {
+      payload.id = el.id.value.trim();
+      request = api("/api/admin/skills", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) });
+    } else {
+      request = api("/api/admin/skills/" + encodeURIComponent(state.currentId), {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload)
+      });
+    }
+
+    request
+      .then(function (skill) {
+        setStatus("Saved.", false);
+        loadSkills();
+        selectSkill(skill.id);
+      })
+      .catch(function (err) { setStatus(err.message, true); });
+  });
+
+  el.deleteBtn.addEventListener("click", function () {
+    if (!state.currentId) return;
+    if (!window.confirm("Delete skill '" + state.currentId + "'? This cannot be undone.")) return;
+    api("/api/admin/skills/" + encodeURIComponent(state.currentId), { method: "DELETE" })
+      .then(function () {
+        setStatus("Deleted.", false);
+        state.currentId = null;
+        el.form.style.display = "none";
+        el.emptyState.style.display = "block";
+        loadSkills();
+      })
+      .catch(function (err) { setStatus(err.message, true); });
+  });
+
+  loadSkills();
+})();
+</script>
+</body>
+</html>

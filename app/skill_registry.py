@@ -7,7 +7,11 @@ as untrusted text: it is returned verbatim and never interpreted or executed.
 
 from __future__ import annotations
 
+import contextlib
+import os
 import re
+import tempfile
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +19,7 @@ import yaml
 from pydantic import ValidationError
 
 from app.models import (
+    AdminSkillList,
     RegistryDocument,
     SearchMatch,
     SearchResults,
@@ -22,10 +27,16 @@ from app.models import (
     SelectionResults,
     SkillContent,
     SkillDefinition,
+    SkillInput,
     SkillList,
     SkillMetadata,
     SkillSummary,
     TaskTypeList,
+)
+
+_REGISTRY_HEADER = (
+    "# Skill registry. Edits take effect on the next request; no restart needed.\n"
+    "# Each key is the skill ID (lowercase letters, digits, hyphens). `path` is relative to this directory.\n"
 )
 
 _TOKEN_RE = re.compile(r"[a-z0-9]+")
@@ -57,6 +68,14 @@ class SkillDisabledError(SkillRegistryError):
 
 class SkillFileError(SkillRegistryError):
     """The skill's Markdown file is missing, unsafe, or unreadable."""
+
+
+class SkillExistsError(SkillRegistryError):
+    """A skill with the requested ID already exists."""
+
+
+class SkillValidationError(SkillRegistryError):
+    """The skill input failed validation before being written to disk."""
 
 
 class _UniqueKeyLoader(yaml.SafeLoader):
@@ -97,6 +116,7 @@ class SkillRegistry:
         self._root = Path(skills_dir).expanduser().resolve()
         self._registry_file = registry_file
         self._max_file_bytes = max_file_bytes
+        self._write_lock = threading.Lock()
 
     @property
     def root(self) -> Path:
@@ -110,6 +130,19 @@ class SkillRegistry:
         if not candidate.is_relative_to(self._root):
             raise SkillFileError(f"path {relative!r} resolves outside the skills directory")
         return candidate
+
+    def _atomic_write(self, path: Path, text: str) -> None:
+        """Write `text` to `path` atomically (temp file + rename) so readers never see partial content."""
+        path.parent.mkdir(parents=True, exist_ok=True)
+        fd, tmp_name = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(text)
+            os.replace(tmp_name, path)
+        except BaseException:
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(tmp_name)
+            raise
 
     def _read_text(self, relative: str, kind: str) -> str:
         path = self._safe_path(relative)
@@ -214,6 +247,92 @@ class SkillRegistry:
         except (OSError, UnicodeDecodeError) as exc:
             raise SkillFileError(f"skill {skill_id!r}: cannot read {skill.path}: {exc}") from exc
         return SkillContent(**self._metadata(skill_id, skill).model_dump(), content=content)
+
+    # ----------------------------------------------------------------- admin
+
+    def list_all(self) -> AdminSkillList:
+        """List every skill, including disabled ones."""
+        skills = self.load()
+        items = [self._metadata(sid, skill) for sid, skill in sorted(skills.items())]
+        return AdminSkillList(skills=items, count=len(items))
+
+    def get_any(self, skill_id: str) -> SkillContent:
+        """Return metadata and content for a skill regardless of its enabled state."""
+        skill = self.load().get(skill_id)
+        if skill is None:
+            raise SkillNotFoundError(f"skill {skill_id!r} not found")
+        try:
+            content = self._read_text(skill.path, "skill")
+        except FileNotFoundError as exc:
+            raise SkillFileError(f"skill {skill_id!r}: {exc}") from exc
+        except SkillFileError as exc:
+            raise SkillFileError(f"skill {skill_id!r}: {exc}") from exc
+        except (OSError, UnicodeDecodeError) as exc:
+            raise SkillFileError(f"skill {skill_id!r}: cannot read {skill.path}: {exc}") from exc
+        return SkillContent(**self._metadata(skill_id, skill).model_dump(), content=content)
+
+    def _validate_content_size(self, content: str) -> None:
+        if len(content.encode("utf-8")) > self._max_file_bytes:
+            raise SkillValidationError(f"skill content exceeds {self._max_file_bytes} bytes")
+
+    @staticmethod
+    def _build_definition(data: SkillInput, path: str) -> SkillDefinition:
+        try:
+            return SkillDefinition(
+                name=data.name,
+                description=data.description,
+                version=data.version,
+                enabled=data.enabled,
+                tags=list(data.tags),
+                task_types=list(data.task_types),
+                path=path,
+            )
+        except ValidationError as exc:
+            raise SkillValidationError(_format_validation_error(exc)) from exc
+
+    def _write_registry(self, skills: dict[str, SkillDefinition]) -> None:
+        document = {sid: skill.model_dump() for sid, skill in sorted(skills.items())}
+        body = yaml.safe_dump({"skills": document}, sort_keys=False, default_flow_style=False)
+        self._atomic_write(self._safe_path(self._registry_file), _REGISTRY_HEADER + "\n" + body)
+
+    def create_skill(self, skill_id: str, data: SkillInput) -> SkillMetadata:
+        """Create a new skill. Raises SkillExistsError if the ID is already taken."""
+        self._validate_content_size(data.content)
+        with self._write_lock:
+            skills = self.load()
+            if skill_id in skills:
+                raise SkillExistsError(f"skill {skill_id!r} already exists")
+            relative_path = f"{skill_id}/SKILL.md"
+            definition = self._build_definition(data, relative_path)
+            self._atomic_write(self._safe_path(relative_path), data.content)
+            skills[skill_id] = definition
+            self._write_registry(skills)
+        return self._metadata(skill_id, definition)
+
+    def update_skill(self, skill_id: str, data: SkillInput) -> SkillMetadata:
+        """Replace an existing skill's metadata and content."""
+        self._validate_content_size(data.content)
+        with self._write_lock:
+            skills = self.load()
+            if skill_id not in skills:
+                raise SkillNotFoundError(f"skill {skill_id!r} not found")
+            relative_path = skills[skill_id].path
+            definition = self._build_definition(data, relative_path)
+            self._atomic_write(self._safe_path(relative_path), data.content)
+            skills[skill_id] = definition
+            self._write_registry(skills)
+        return self._metadata(skill_id, definition)
+
+    def delete_skill(self, skill_id: str) -> None:
+        """Remove a skill's registry entry and its SKILL.md file."""
+        with self._write_lock:
+            skills = self.load()
+            if skill_id not in skills:
+                raise SkillNotFoundError(f"skill {skill_id!r} not found")
+            relative_path = skills.pop(skill_id).path
+            self._write_registry(skills)
+            with contextlib.suppress(FileNotFoundError):
+                self._safe_path(relative_path).unlink()
 
     def list_task_types(self) -> TaskTypeList:
         types = sorted({tt for skill in self._enabled().values() for tt in skill.task_types})

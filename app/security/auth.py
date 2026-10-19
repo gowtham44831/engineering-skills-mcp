@@ -37,14 +37,22 @@ def token_matches(presented: str | None, expected: SecretStr) -> bool:
 
 class BearerAuthMiddleware:
     def __init__(
-        self, app: ASGIApp, token: SecretStr | None, *, enabled: bool = True, public_docs: bool = True
+        self,
+        app: ASGIApp,
+        token: SecretStr | None,
+        *,
+        enabled: bool = True,
+        public_docs: bool = True,
+        extra_public_paths: frozenset[str] | None = None,
     ):
         if enabled and token is None:
             raise ValueError("an auth token is required when authentication is enabled")
         self.app = app
         self.token = token
         self.enabled = enabled
-        self.public_paths = PUBLIC_PATHS | (DOCS_PATHS if public_docs else frozenset())
+        self.public_paths = (
+            PUBLIC_PATHS | (DOCS_PATHS if public_docs else frozenset()) | (extra_public_paths or frozenset())
+        )
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or not self.enabled or scope["path"] in self.public_paths:

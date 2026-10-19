@@ -63,6 +63,7 @@ class Settings(BaseSettings):
     )
 
     docs_enabled: bool = True
+    admin_enabled: bool = True
 
     @field_validator("enabled_plugins", "allowed_hosts", "allowed_origins", mode="before")
     @classmethod

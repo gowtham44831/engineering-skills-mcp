@@ -5,13 +5,15 @@ from __future__ import annotations
 import contextlib
 import logging
 from collections.abc import AsyncIterator
+from pathlib import Path
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
 from app import __version__
 from app.api import router as api_router
+from app.api.admin import router as admin_router
 from app.config import Settings, get_settings
 from app.mcp_server import build_mcp_server, build_streamable_http
 from app.models import HealthResponse
@@ -19,15 +21,18 @@ from app.security import BearerAuthMiddleware
 from app.skill_registry import (
     RegistryConfigError,
     SkillDisabledError,
+    SkillExistsError,
     SkillFileError,
     SkillNotFoundError,
     SkillRegistry,
+    SkillValidationError,
 )
 from app.tools import build_tool_registry
 
 logger = logging.getLogger("app")
 
 MCP_PATH = "/mcp"
+STATIC_DIR = Path(__file__).resolve().parent / "static"
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -61,6 +66,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.tool_registry = tools
 
     app.include_router(api_router)
+    if settings.admin_enabled:
+        app.include_router(admin_router)
+
+        @app.get("/ui", include_in_schema=False)
+        def admin_ui() -> FileResponse:
+            return FileResponse(STATIC_DIR / "ui.html")
+
     # Exact route (no Mount) so `/mcp` is served directly without a `/mcp/` redirect.
     app.router.routes.append(Route(MCP_PATH, endpoint=mcp_asgi, methods=["GET", "POST", "DELETE"]))
     app.add_middleware(
@@ -68,6 +80,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         token=settings.auth_token,
         enabled=not settings.auth_disabled,
         public_docs=settings.docs_enabled,
+        extra_public_paths=frozenset({"/ui"}) if settings.admin_enabled else None,
     )
 
     @app.get("/health", response_model=HealthResponse, tags=["health"])
@@ -87,6 +100,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_exception_handler(SkillDisabledError, _error(403))
     app.add_exception_handler(SkillFileError, _error(500))
     app.add_exception_handler(RegistryConfigError, _error(500))
+    app.add_exception_handler(SkillExistsError, _error(409))
+    app.add_exception_handler(SkillValidationError, _error(422))
     return app
 
 

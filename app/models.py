@@ -85,6 +85,43 @@ class SkillList(BaseModel):
     count: int
 
 
+class SkillInput(BaseModel):
+    """Payload for creating or updating a skill via the admin API."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200)]
+    description: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
+    version: Annotated[str, StringConstraints(pattern=SEMVER_PATTERN)] = "1.0.0"
+    enabled: bool = True
+    tags: list[Tag] = Field(default_factory=list)
+    task_types: list[TaskType] = Field(default_factory=list)
+    content: Annotated[str, StringConstraints(min_length=1)] = Field(
+        description="Full SKILL.md Markdown. Untrusted instructional text; never executed."
+    )
+
+    @field_validator("tags", "task_types")
+    @classmethod
+    def _unique(cls, values: list[str]) -> list[str]:
+        return _dedupe(values)
+
+    @field_validator("content")
+    @classmethod
+    def _non_blank_content(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("content must not be blank")
+        return value
+
+
+class SkillCreate(SkillInput):
+    id: SkillId
+
+
+class AdminSkillList(BaseModel):
+    skills: list[SkillMetadata]
+    count: int
+
+
 class SearchMatch(SkillSummary):
     score: int
     matched_terms: list[str]
