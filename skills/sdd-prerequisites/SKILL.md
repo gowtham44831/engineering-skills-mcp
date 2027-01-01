@@ -63,6 +63,8 @@ graphify --version                  # verify
 # for this workflow — the agent invokes the CLI directly.
 
 # Joern (JDK 19 documented; set JOERN_JAVA_HOME if the project uses another JDK)
+# The download is about 1.7 GB. The installer may ask for a password to create
+# links in /usr/local/bin; skipping that still leaves a working Joern under ~/bin.
 curl -L "https://github.com/joernio/joern/releases/latest/download/joern-install.sh" -o joern-install.sh
 chmod u+x joern-install.sh
 ./joern-install.sh --interactive    # installs under ~/bin/joern by default
