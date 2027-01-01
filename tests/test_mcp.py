@@ -87,7 +87,14 @@ async def test_tool_discovery(live_server: LiveServer, mode: str) -> None:
 async def test_core_tool_invocation(live_server: LiveServer) -> None:
     async with mcp_client(live_server.base_url) as client:
         listed = await call(client, "list_skills")
-        assert {s["id"] for s in listed["skills"]} == {"spring-boot", "karate", "architecture-review"}
+        assert {s["id"] for s in listed["skills"]} == {
+            "spring-boot",
+            "karate",
+            "architecture-review",
+            "sdd-prerequisites",
+            "functional-graph",
+            "sdd-impact-plan",
+        }
 
         filtered = await call(client, "list_skills", {"tags": ["testing"], "task_type": "api_regression"})
         assert [s["id"] for s in filtered["skills"]] == ["karate"]
@@ -111,7 +118,10 @@ async def test_core_tool_invocation(live_server: LiveServer) -> None:
             "api_regression",
             "architecture_review",
             "backend_implementation",
+            "code_exploration",
             "code_review",
+            "impact_analysis",
+            "specification",
             "test_generation",
         ]
 

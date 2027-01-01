@@ -18,14 +18,15 @@ Claude — over REST and MCP **Streamable HTTP**.
 4. [MCP endpoint and clients](#mcp-endpoint-and-clients)
 5. [Configuring Devin](#configuring-devin)
 6. [Managing skills](#managing-skills)
-7. [Adding an executable tool plugin](#adding-an-executable-tool-plugin)
-8. [Authentication and security](#authentication-and-security)
-9. [Configuration reference](#configuration-reference)
-10. [Docker](#docker)
-11. [Production deployment behind HTTPS](#production-deployment-behind-https)
-12. [Testing](#testing)
-13. [Troubleshooting](#troubleshooting)
-14. [Design notes and limitations](#design-notes-and-limitations)
+7. [Using the SDD and performance skills](#using-the-sdd-and-performance-skills)
+8. [Adding an executable tool plugin](#adding-an-executable-tool-plugin)
+9. [Authentication and security](#authentication-and-security)
+10. [Configuration reference](#configuration-reference)
+11. [Docker](#docker)
+12. [Production deployment behind HTTPS](#production-deployment-behind-https)
+13. [Testing](#testing)
+14. [Troubleshooting](#troubleshooting)
+15. [Design notes and limitations](#design-notes-and-limitations)
 
 ## Architecture
 
@@ -301,6 +302,31 @@ and task types, and retrieval returns `403` (REST) or an `isError` result (MCP).
 Skill Markdown is **untrusted instructional content**: it is returned verbatim, never executed,
 templated, or used to load code. Review skill changes like code (pull requests, CODEOWNERS),
 because agents will follow the instructions they read.
+
+## Using the SDD and performance skills
+
+Three skills implement a spec-driven development workflow that runs inside the
+developer's own repository, not this server. They work with any agent that can
+fetch skill content — when one skill needs another, it tells the agent to call
+`get_skill` with that skill's ID.
+
+- `sdd-prerequisites` — verifies the Graphify and Joern toolchain. When a required
+  tool is missing it stops with OS-specific install steps and resumes the saved
+  request once the developer says "continue".
+- `functional-graph` — builds `.sdd/graphs/<commit>/` in the developer's repo: a
+  merged graph (Graphify + Joern + framework rules) of entry points, services,
+  repositories, tables, topics, and tests.
+- `sdd-impact-plan` — given a Jira key or task text, produces `spec.md`,
+  `plan.md`, `tasks.md`, and an `impact-plan.md` where every claim cites a graph
+  edge plus `file:line`. It stops for review and never implements.
+
+Two further skills are planned: `performance-analysis` (Prometheus metrics through
+an MCP server) and `memory-analysis` (JFR recording and heap dump analysis).
+
+Typical flow: ask the agent for `sdd-impact-plan` with a Jira key; it pulls in
+`sdd-prerequisites` and `functional-graph` itself via `get_skill`. Outputs land in
+`.sdd/` of the developer's repo, and the skills have the agent gitignore the
+generated graphs and reports.
 
 ## Adding an executable tool plugin
 

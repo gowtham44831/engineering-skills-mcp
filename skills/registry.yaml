@@ -41,3 +41,49 @@ skills:
     task_types:
       - architecture_review
     path: architecture-review/SKILL.md
+
+  sdd-prerequisites:
+    name: SDD Prerequisites
+    description: Verify the Graphify and Joern toolchain before SDD skills run; stop with install steps when missing
+    version: 1.0.0
+    enabled: true
+    tags:
+      - sdd
+      - prerequisites
+      - toolchain
+    task_types:
+      - impact_analysis
+      - specification
+    path: sdd-prerequisites/SKILL.md
+
+  functional-graph:
+    name: Functional Graph
+    description: Build a reusable functional graph of the repository from Graphify, Joern and framework rules
+    version: 1.0.0
+    enabled: true
+    tags:
+      - sdd
+      - graph
+      - joern
+      - graphify
+      - impact
+    task_types:
+      - impact_analysis
+      - code_exploration
+    path: functional-graph/SKILL.md
+
+  sdd-impact-plan:
+    name: SDD Impact Plan
+    description: Spec, plan, tasks and a graph-evidenced impact plan for a Jira key or task description
+    version: 1.0.0
+    enabled: true
+    tags:
+      - sdd
+      - jira
+      - impact
+      - specification
+      - planning
+    task_types:
+      - impact_analysis
+      - specification
+    path: sdd-impact-plan/SKILL.md
