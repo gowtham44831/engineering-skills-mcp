@@ -51,8 +51,15 @@ def set_enabled(skills_dir: Path, skill_id: str, enabled: bool) -> None:
 
 def test_lists_all_example_skills(registry: SkillRegistry) -> None:
     result = registry.list_skills()
-    assert [s.id for s in result.skills] == ["architecture-review", "karate", "spring-boot"]
-    assert result.count == 3
+    assert [s.id for s in result.skills] == [
+        "architecture-review",
+        "functional-graph",
+        "karate",
+        "sdd-impact-plan",
+        "sdd-prerequisites",
+        "spring-boot",
+    ]
+    assert result.count == 6
     spring = next(s for s in result.skills if s.id == "spring-boot")
     assert spring.name == "Spring Boot Engineering"
     assert spring.version == "1.0.0"
@@ -72,7 +79,10 @@ def test_list_task_types(registry: SkillRegistry) -> None:
         "api_regression",
         "architecture_review",
         "backend_implementation",
+        "code_exploration",
         "code_review",
+        "impact_analysis",
+        "specification",
         "test_generation",
     ]
 
@@ -289,7 +299,7 @@ def test_symlink_inside_root_is_allowed(registry: SkillRegistry, skills_dir: Pat
 
 
 def test_oversized_skill_file_rejected(skills_dir: Path) -> None:
-    registry = SkillRegistry(skills_dir, max_file_bytes=2000)
+    registry = SkillRegistry(skills_dir, max_file_bytes=5000)
     with pytest.raises(SkillFileError, match="exceeds"):
         registry.get_skill("karate")
 

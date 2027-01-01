@@ -21,8 +21,15 @@ def test_health_reports_degraded_registry(client: TestClient, skills_dir: Path) 
 
 def test_list_skills(client: TestClient) -> None:
     body = client.get("/api/skills", headers=AUTH).json()
-    assert body["count"] == 3
-    assert {s["id"] for s in body["skills"]} == {"spring-boot", "karate", "architecture-review"}
+    assert body["count"] == 6
+    assert {s["id"] for s in body["skills"]} == {
+        "spring-boot",
+        "karate",
+        "architecture-review",
+        "sdd-prerequisites",
+        "functional-graph",
+        "sdd-impact-plan",
+    }
     assert set(body["skills"][0]) == {"id", "name", "description", "version", "tags"}
 
 
@@ -47,7 +54,7 @@ def test_get_skill_metadata_and_content(client: TestClient) -> None:
 def test_task_types(client: TestClient) -> None:
     body = client.get("/api/task-types", headers=AUTH).json()
     assert "api_regression" in body["task_types"]
-    assert body["count"] == 5
+    assert body["count"] == 8
 
 
 def test_tools_endpoint_lists_core_and_plugin_tools(client: TestClient) -> None:
