@@ -149,6 +149,23 @@ self-correct; an unknown tool name is a JSON-RPC `-32602` error.
 Search scoring (per query term): tag `+5`, skill ID `+4`, name `+3`, task type `+2`,
 description `+1`; ties are broken by skill ID. `select_skills` adds `+10` for a task-type match.
 
+### Slash commands (prompts)
+
+Every enabled skill is also exposed as an MCP **prompt**, so clients that support
+prompts show the skills as slash commands as soon as the server is added — for
+example `/spring-boot` or `/sdd-impact-plan PAY-1234`. No client-side
+configuration is needed.
+
+- Prompt name = skill ID; title and description come from `registry.yaml`.
+- Each prompt takes one optional argument, `request`: free text such as a Jira
+  key or task description. When given, it is appended to the prompt in a
+  `## Request` section after the full `SKILL.md` text.
+- Prompts are read from the registry on every request: new or edited skills
+  appear immediately, and disabled skills are neither listed nor retrievable
+  (`Unknown prompt` / `is disabled` errors).
+- Whether a client surfaces prompts as slash commands depends on the client;
+  the prompt content is identical to `get_skill` output either way.
+
 ### Generic client configuration (Claude Code, Cursor, Codex, VS Code, etc.)
 
 Most clients accept a JSON block like this (key names vary slightly per client):
@@ -568,6 +585,9 @@ errors, hot reload, auth, the `/mcp` path, DNS-rebinding protection, and plugin 
 - **Exact `/mcp` route.** The SDK's ASGI handler is registered as an exact Starlette `Route`
   (not a `Mount`) so `/mcp` works without a `/mcp/` redirect, and the session manager runs inside
   the FastAPI lifespan.
+- **Skills as prompts.** Enabled skills are exposed via `prompts/list`/`prompts/get` driven by
+  the same read-per-request `SkillRegistry`, so a skill added to `registry.yaml` shows up as a
+  slash command on the next client refresh — no code change or restart.
 - **Read-per-request registry.** Simple and always fresh; fine for dozens/hundreds of skills.
   Add mtime-based caching in `SkillRegistry.load()` if registry size or traffic grows.
 - **Static token only.** No per-user identity, scopes, or MCP OAuth flow.

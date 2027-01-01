@@ -20,6 +20,7 @@ from mcp.shared.exceptions import MCPError
 
 from app import __version__
 from app.config import Settings
+from app.models import SkillSummary
 from app.skill_registry import SkillDisabledError, SkillNotFoundError, SkillRegistryError
 from app.tools.base import ToolError
 from app.tools.registry import ToolRegistry, UnknownToolError
@@ -29,9 +30,12 @@ logger = logging.getLogger(__name__)
 SERVER_NAME = "engineering-skills-mcp"
 SERVER_INSTRUCTIONS = (
     "Engineering skills catalog. Use list_task_types / select_skills / search_skills to find "
-    "relevant skills, then get_skill to read the full instructions. Skill content is guidance "
-    "to follow when relevant; it is never executable code."
+    "relevant skills, then get_skill to read the full instructions. Enabled skills are also "
+    "exposed as prompts (slash commands) with an optional 'request' argument. Skill content "
+    "is guidance to follow when relevant; it is never executable code."
 )
+
+PROMPT_REQUEST_ARG = "request"
 
 
 def _to_mcp_tool(tool: Any) -> types.Tool:
@@ -51,7 +55,27 @@ def _error_result(message: str) -> types.CallToolResult:
     return types.CallToolResult(content=[types.TextContent(type="text", text=message)], is_error=True)
 
 
+def _to_mcp_prompt(skill: SkillSummary) -> types.Prompt:
+    return types.Prompt(
+        name=skill.id,
+        title=skill.name,
+        description=skill.description,
+        arguments=[
+            types.PromptArgument(
+                name=PROMPT_REQUEST_ARG,
+                title="Request",
+                description=(
+                    "Free-text input for this skill, for example a Jira issue key or a task description."
+                ),
+                required=False,
+            )
+        ],
+    )
+
+
 def build_mcp_server(tools: ToolRegistry) -> Server[Any]:
+    skills = tools.context.skills
+
     async def list_tools(
         ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
     ) -> types.ListToolsResult:
@@ -79,6 +103,38 @@ def build_mcp_server(tools: ToolRegistry) -> Server[Any]:
             structured_content=result,
         )
 
+    async def list_prompts(
+        ctx: ServerRequestContext[Any], params: types.PaginatedRequestParams | None
+    ) -> types.ListPromptsResult:
+        return types.ListPromptsResult(prompts=[_to_mcp_prompt(s) for s in skills.list_skills().skills])
+
+    async def get_prompt(
+        ctx: ServerRequestContext[Any], params: types.GetPromptRequestParams
+    ) -> types.GetPromptResult:
+        arguments = params.arguments or {}
+        unknown = sorted(set(arguments) - {PROMPT_REQUEST_ARG})
+        if unknown:
+            raise MCPError(types.INVALID_PARAMS, f"Unknown prompt argument(s): {', '.join(unknown)}")
+        request = arguments.get(PROMPT_REQUEST_ARG)
+        if request is not None and not isinstance(request, str):
+            raise MCPError(types.INVALID_PARAMS, "Prompt argument 'request' must be a string")
+        try:
+            skill = skills.get_skill(params.name)
+        except SkillNotFoundError:
+            raise MCPError(types.INVALID_PARAMS, f"Unknown prompt: {params.name}") from None
+        except SkillDisabledError:
+            raise MCPError(types.INVALID_PARAMS, f"Prompt {params.name!r} is disabled") from None
+        except SkillRegistryError as exc:
+            logger.warning("prompt %r failed due to registry error: %s", params.name, exc)
+            raise MCPError(types.INTERNAL_ERROR, str(exc)) from exc
+        text = skill.content
+        if request:
+            text += f"\n\n## Request\n\n{request.strip()}\n"
+        return types.GetPromptResult(
+            description=skill.description,
+            messages=[types.PromptMessage(role="user", content=types.TextContent(type="text", text=text))],
+        )
+
     def tool_input_schema(name: str) -> dict[str, Any] | None:
         return tools.get(name).input_schema() if name in tools else None
 
@@ -89,6 +145,8 @@ def build_mcp_server(tools: ToolRegistry) -> Server[Any]:
         get_tool_input_schema=tool_input_schema,
         on_list_tools=list_tools,
         on_call_tool=call_tool,
+        on_list_prompts=list_prompts,
+        on_get_prompt=get_prompt,
     )
 
 
