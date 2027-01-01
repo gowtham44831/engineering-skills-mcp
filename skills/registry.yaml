@@ -45,7 +45,7 @@ skills:
   sdd-prerequisites:
     name: SDD Prerequisites
     description: Verify the Graphify and Joern toolchain before SDD skills run; stop with install steps when missing
-    version: 1.0.0
+    version: 1.1.0
     enabled: true
     tags:
       - sdd
@@ -75,7 +75,7 @@ skills:
   sdd-impact-plan:
     name: SDD Impact Plan
     description: Spec, plan, tasks and a graph-evidenced impact plan for a Jira key or task description
-    version: 1.0.0
+    version: 1.1.0
     enabled: true
     tags:
       - sdd
@@ -87,3 +87,42 @@ skills:
       - impact_analysis
       - specification
     path: sdd-impact-plan/SKILL.md
+
+  sdd-specify:
+    name: SDD Specify
+    description: Write spec.md in Spec Kit format for a feature under .sdd/features/<key>/; no Spec Kit install needed
+    version: 1.0.0
+    enabled: true
+    tags:
+      - sdd
+      - specification
+      - spec-kit
+    task_types:
+      - specification
+    path: sdd-specify/SKILL.md
+
+  sdd-plan:
+    name: SDD Plan
+    description: Write plan.md and Phase 0/1 design artifacts in Spec Kit format for a feature under .sdd/features/<key>/
+    version: 1.0.0
+    enabled: true
+    tags:
+      - sdd
+      - planning
+      - spec-kit
+    task_types:
+      - planning
+    path: sdd-plan/SKILL.md
+
+  sdd-tasks:
+    name: SDD Tasks
+    description: Write a dependency-ordered tasks.md in Spec Kit format for a feature under .sdd/features/<key>/
+    version: 1.0.0
+    enabled: true
+    tags:
+      - sdd
+      - planning
+      - spec-kit
+    task_types:
+      - planning
+    path: sdd-tasks/SKILL.md

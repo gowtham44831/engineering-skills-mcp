@@ -94,6 +94,9 @@ async def test_core_tool_invocation(live_server: LiveServer) -> None:
             "sdd-prerequisites",
             "functional-graph",
             "sdd-impact-plan",
+            "sdd-specify",
+            "sdd-plan",
+            "sdd-tasks",
         }
 
         filtered = await call(client, "list_skills", {"tags": ["testing"], "task_type": "api_regression"})
@@ -121,6 +124,7 @@ async def test_core_tool_invocation(live_server: LiveServer) -> None:
             "code_exploration",
             "code_review",
             "impact_analysis",
+            "planning",
             "specification",
             "test_generation",
         ]
@@ -322,6 +326,9 @@ PROMPT_IDS = {
     "sdd-prerequisites",
     "functional-graph",
     "sdd-impact-plan",
+    "sdd-specify",
+    "sdd-plan",
+    "sdd-tasks",
 }
 
 

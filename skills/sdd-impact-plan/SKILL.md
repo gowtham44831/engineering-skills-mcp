@@ -49,21 +49,12 @@ code — or to repos where `functional-graph` cannot run.
 7. **Write artifacts** under `.sdd/features/<jira-key-or-slug>/`:
    - `graph-context.md` — the relevant subgraph: matched nodes, traversal paths,
      and file:line citations.
-   - `spec.md`, `plan.md`, `tasks.md` — if this agent exposes Spec Kit commands
-     (`/speckit-specify`, `/speckit-plan`, `/speckit-tasks`), run them with
-     `graph-context.md` as input and place outputs here. Otherwise write the
-     three files directly using the outlines below.
+   - `spec.md`, `plan.md`, `tasks.md` — call the MCP `get_skill` tool with
+     `skill_id` `sdd-specify`, then `sdd-plan`, then `sdd-tasks`, in that order,
+     and follow each one with the feature key and `graph-context.md` as input.
+     Each writes its artifact into the feature directory.
    - `impact-plan.md` — using the template below.
 8. **Stop and ask for review.** Do not implement anything.
-
-## Artifact outlines
-
-- `spec.md`: summary, goals, non-goals, user-visible behavior, acceptance
-  criteria, open questions.
-- `plan.md`: approach, components touched (with graph node ids), contract
-  changes, test strategy, rollout notes.
-- `tasks.md`: numbered tasks; each names the files it touches, links an
-  acceptance criterion, and lists dependencies on other tasks.
 
 ## impact-plan.md template
 
