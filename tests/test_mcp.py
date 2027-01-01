@@ -310,3 +310,71 @@ def test_analyze_is_deterministic() -> None:
     assert analyze(PETSTORE) == analyze(json.loads(json.dumps(PETSTORE)))
     swagger = analyze({"swagger": "2.0", "paths": {"/a": {"get": {"operationId": "a"}}}})
     assert swagger.missing_operation_ids == [] and swagger.spec_version == "2.0"
+
+
+# ------------------------------------------------- skills as MCP prompts
+
+
+PROMPT_IDS = {
+    "spring-boot",
+    "karate",
+    "architecture-review",
+    "sdd-prerequisites",
+    "functional-graph",
+    "sdd-impact-plan",
+}
+
+
+@pytest.mark.parametrize("mode", ["auto", "legacy"])
+async def test_prompts_list(live_server: LiveServer, mode: str) -> None:
+    async with mcp_client(live_server.base_url, mode=mode) as client:
+        prompts = {p.name: p for p in (await client.list_prompts()).prompts}
+    assert set(prompts) == PROMPT_IDS
+    prompt = prompts["sdd-impact-plan"]
+    assert prompt.title == "SDD Impact Plan"
+    assert "Jira" in prompt.description
+    assert [(a.name, a.required) for a in prompt.arguments] == [("request", False)]
+
+
+async def test_get_prompt_without_request(live_server: LiveServer) -> None:
+    async with mcp_client(live_server.base_url) as client:
+        result = await client.get_prompt("spring-boot")
+    assert result.description == "Standards for Spring Boot services"
+    assert len(result.messages) == 1
+    message = result.messages[0]
+    assert message.role == "user"
+    assert message.content.text.startswith("# Spring Boot Engineering")
+    assert "## Request" not in message.content.text
+
+
+async def test_get_prompt_with_request(live_server: LiveServer) -> None:
+    async with mcp_client(live_server.base_url) as client:
+        result = await client.get_prompt("sdd-impact-plan", {"request": "PAY-1234 add refunds"})
+    text = result.messages[0].content.text
+    assert text.startswith("# SDD Impact Plan")
+    assert text.endswith("## Request\n\nPAY-1234 add refunds\n")
+
+
+async def test_get_prompt_unknown_and_disabled(live_server: LiveServer, skills_dir: Path) -> None:
+    set_enabled(skills_dir, "karate", False)
+    async with mcp_client(live_server.base_url) as client:
+        prompts = {p.name for p in (await client.list_prompts()).prompts}
+        assert "karate" not in prompts
+        with pytest.raises(MCPError, match="Unknown prompt"):
+            await client.get_prompt("nope")
+        with pytest.raises(MCPError, match="disabled"):
+            await client.get_prompt("karate")
+        with pytest.raises(MCPError, match="Unknown prompt argument"):
+            await client.get_prompt("karate", {"bogus": "x"})
+
+
+async def test_new_skill_appears_as_prompt(live_server: LiveServer, skills_dir: Path) -> None:
+    (skills_dir / "python-fastapi").mkdir()
+    (skills_dir / "python-fastapi" / "SKILL.md").write_text("# FastAPI Services\n")
+    with (skills_dir / "registry.yaml").open("a") as fh:
+        fh.write(NEW_SKILL_YAML)
+    async with mcp_client(live_server.base_url) as client:
+        prompts = {p.name for p in (await client.list_prompts()).prompts}
+        assert "python-fastapi" in prompts
+        result = await client.get_prompt("python-fastapi")
+    assert result.messages[0].content.text == "# FastAPI Services\n"
