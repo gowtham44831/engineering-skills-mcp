@@ -25,26 +25,49 @@ worked around with grep.
 1. **Prerequisites.** Call the MCP `get_skill` tool with `skill_id`
    `sdd-prerequisites` and follow it. If it stops for a missing tool, stop here
    too; the saved pending request will resume this one.
-2. **Reuse or rebuild.** Run `SHA=$(git rev-parse HEAD)`. If
-   `.sdd/graphs/$SHA/functional-graph.json` exists and `git status --porcelain`
-   is empty, reuse it and stop. Otherwise note the dirty state and rebuild.
+2. **Reuse or rebuild.** Run `SHA=$(git rev-parse HEAD)`. Check for source changes
+   while ignoring this workflow's own files:
+   `git status --porcelain -- . ':!.sdd' ':!graphify-out' ':!.gitignore'`.
+   If that prints nothing and `.sdd/graphs/$SHA/functional-graph.json` exists,
+   reuse it and stop. Otherwise note the dirty state and rebuild.
 3. **Prepare directories.** `mkdir -p .sdd/graphs/$SHA .sdd/joern`. Add these to
-   the repository's `.gitignore` if absent: `.sdd/graphs/`, `.sdd/reports/`,
-   `graphify-out/`.
+   the repository's `.gitignore` if absent: `.sdd/graphs/`, `.sdd/joern/`,
+   `.sdd/state/`, `.sdd/reports/`, `graphify-out/`.
 4. **Graphify, code-only.** Run `graphify extract . --code-only` — local
-   tree-sitter extraction, no API key, nothing leaves the machine. Copy
-   `graphify-out/graph.json` and `graphify-out/GRAPH_REPORT.md` into
-   `.sdd/graphs/$SHA/`. For refreshes prefer `graphify update .`.
-5. **Joern CPG.** Run `joern-parse <source-root> --output .sdd/graphs/$SHA/cpg.bin`.
-   Choose the source root deliberately: the repo root for small repos; only the
-   source directories of in-scope modules (`src/main/java` of the affected Maven
-   or Gradle modules) for large ones.
-6. **Query the CPG.** Write the script below to `.sdd/joern/export.sc` with the
-   real `$SHA` substituted, then run `joern --script .sdd/joern/export.sc`. It
-   writes `.sdd/graphs/$SHA/joern.tsv`. Do not export the whole CPG — it can be
-   very large. If the script errors on a property name, open `joern`
-   interactively, inspect the node (e.g. `cpg.annotation.head`), and adjust the
-   script rather than dropping the query.
+   tree-sitter extraction, no API key. Then run
+   `GRAPHIFY_BACKEND=none graphify cluster-only .` to create `GRAPH_REPORT.md`;
+   without `GRAPHIFY_BACKEND=none` that command calls an LLM to name communities.
+   Copy `graphify-out/graph.json` and `graphify-out/GRAPH_REPORT.md` into
+   `.sdd/graphs/$SHA/`.
+5. **Joern CPG.** Joern's Java frontend skips `src/test`, which would make every
+   method look untested. Parse a staged copy with the test folder renamed:
+
+   ```bash
+   ROOT=$(pwd); OUT="$ROOT/.sdd/graphs/$SHA"; STAGE=$(mktemp -d)
+   git ls-files -z '*.java' | while IFS= read -r -d '' f; do
+     [ -f "$f" ] || continue
+     t=$(printf '%s' "$f" | sed -E 's#(^|/)src/test/#\1src/checks/#')
+     mkdir -p "$STAGE/$(dirname "$t")" && cp "$f" "$STAGE/$t"
+   done
+   joern-parse "$STAGE" --output "$OUT/cpg.bin"
+   ```
+
+   This covers tracked files only; list untracked or generated sources as a blind
+   spot. For large repos, limit `git ls-files` to the in-scope modules.
+6. **Query the CPG.** Write the script below to `.sdd/joern/export.sc`. Run it
+   from `.sdd/joern`, because Joern creates a `workspace/` folder where it runs:
+
+   ```bash
+   (cd "$ROOT/.sdd/joern" && joern --script export.sc \
+     --param cpgFile="$OUT/cpg.bin" --param outFile="$OUT/joern.raw.tsv")
+   sed -E 's#(^|[[:space:]]|/)src/checks/#\1src/test/#g' "$OUT/joern.raw.tsv" > "$OUT/joern.tsv"
+   rm -rf "$STAGE" "$OUT/joern.raw.tsv"
+   ```
+
+   Stop if `joern.tsv` is missing or has no `METHOD` rows. If the repo has tests
+   but there are no `TEST` rows, report it; do not claim code is untested. If the
+   script fails to compile on another Joern version, fix the query rather than
+   dropping it. Do not export the whole CPG — it can be very large.
 7. **Optional orientation.** Run `explainthisrepo . --detailed` only if the
    developer confirmed that source code may be sent to that LLM provider. Treat
    its output as background, never as evidence of impact.
@@ -60,49 +83,66 @@ worked around with grep.
 
 ## Embedded Joern query script (`.sdd/joern/export.sc`)
 
-Tailored to Java/JVM sources (javasrc2cpg via `joern-parse`); adapt the annotation
-names for other stacks. Each row is tab-separated: `KIND` then columns.
+For Java sources; tested with Joern 4.0.722. Adapt the annotation names for other
+stacks. Each row is tab-separated, with the columns given in the comments.
 
 ```scala
-importCpg(".sdd/graphs/<SHA>/cpg.bin")
+@main def exec(cpgFile: String, outFile: String) = {
+  importCpg(cpgFile)
+  val out = new java.io.PrintWriter(outFile, "UTF-8")
+  def clean(v: Any): String = String.valueOf(v).replaceAll("[\\t\\r\\n]+", " ")
+  def emit(cols: Any*): Unit = out.println(cols.map(clean).mkString("\t"))
 
-val out = new java.io.PrintWriter(".sdd/graphs/<SHA>/joern.tsv")
-def emit(cols: Any*): Unit = out.println(cols.map(String.valueOf).mkString("\t"))
+  val web    = "GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|RequestMapping"
+  val async  = "Scheduled|KafkaListener|JmsListener|RabbitListener|EventListener|StreamListener"
+  val wiring = "FeignClient|Autowired|Inject|Value|ConfigurationProperties|Bean|Table|Entity|Query"
+  val types  = "Component|Service|Repository|Controller|RestController|Configuration|Entity|FeignClient"
+  val tests  = "Test|ParameterizedTest|RepeatedTest"
 
-// Node inventory: every method
-cpg.method.l.foreach(m =>
-  emit("METHOD", m.fullName, m.filename, m.lineNumber.getOrElse("")))
+  try {
+    // METHOD  fullName  file  line       (methods defined in this repo only)
+    cpg.method.isExternal(false).filterNot(_.name.startsWith("<")).foreach(m =>
+      emit("METHOD", m.fullName, m.filename, m.lineNumber.getOrElse("")))
 
-// Call edges: enclosing method -> declared callee.
-// "resolved" means Joern resolved the target; "unresolved" stays inferred.
-cpg.call.l.foreach(c =>
-  emit("CALL", c.method.fullName, c.methodFullName, c.filename,
-       c.lineNumber.getOrElse(""), if (c.callee.nonEmpty) "resolved" else "unresolved"))
+    // CALL  caller  callee  file  line  internal|external|unresolved
+    // internal: callee body is in this repo. external: library or generated code.
+    cpg.call.filterNot(_.name.startsWith("<operator")).foreach { c =>
+      val targets = c.callee(using NoResolve).l
+      val status =
+        if (c.methodFullName.contains("<unresolved")) "unresolved"
+        else if (targets.exists(t => !t.isExternal)) "internal"
+        else "external"
+      emit("CALL", c.method.fullName, c.methodFullName, c.method.filename,
+        c.lineNumber.getOrElse(""), status)
+    }
 
-// Framework annotations with their code, e.g. @GetMapping("/x"),
-// @KafkaListener("orders"), @FeignClient(name = "billing"), @Value("${k}")
-cpg.annotation.name(
-  "GetMapping|PostMapping|PutMapping|DeleteMapping|PatchMapping|RequestMapping|" +
-  "Scheduled|KafkaListener|JmsListener|RabbitListener|EventListener|StreamListener|" +
-  "FeignClient|Autowired|Inject|Value|ConfigurationProperties|Table|Entity"
-).l.foreach(a =>
-  emit("ANNOTATION", a.name, a.code, a.filename, a.lineNumber.getOrElse("")))
+    // ANNOTATION  ownerKind  owner  annotation  code  file  line
+    def ann(kind: String, owner: String, file: String, a: Annotation): Unit =
+      emit("ANNOTATION", kind, owner, a.name, a.code, file, a.lineNumber.getOrElse(""))
+    val wanted = s"$web|$async|$wiring"
+    cpg.method.foreach(m =>
+      m.annotation.name(wanted).foreach(a => ann("method", m.fullName, m.filename, a)))
+    cpg.typeDecl.foreach { t =>
+      t.annotation.name(wanted).foreach(a => ann("type", t.fullName, t.filename, a))
+      t.member.foreach(f => f.astChildren.collectAll[Annotation].name(wanted).foreach(a =>
+        ann("field", s"${t.fullName}.${f.name}", t.filename, a)))
+    }
 
-// Stereotyped types: beans, controllers, entities
-cpg.typeDecl.annotation.name(
-  "Component|Service|Repository|Controller|RestController|Configuration|Entity"
-).l.foreach(t =>
-  emit("TYPE", t.fullName, t.annotation.name.l.mkString(","), t.filename.getOrElse("")))
+    // TYPE  fullName  stereotypes  file
+    cpg.typeDecl.foreach { t =>
+      val s = t.annotation.name(types).name.l
+      if (s.nonEmpty) emit("TYPE", t.fullName, s.mkString(","), t.filename)
+    }
 
-// Repository interfaces/classes (Spring Data and relatives)
-cpg.typeDecl.inheritsFromTypeFullName(".*Repository").l.foreach(t =>
-  emit("REPOSITORY", t.fullName, t.filename.getOrElse("")))
+    // INHERITS  type  parent  file   (interface dispatch, Spring Data repositories)
+    cpg.typeDecl.isExternal(false).foreach(t =>
+      t.inheritsFromTypeFullName.foreach(p => emit("INHERITS", t.fullName, p, t.filename)))
 
-// Test methods
-cpg.method.annotation.name("Test").l.foreach(m =>
-  emit("TEST", m.fullName, m.filename, m.lineNumber.getOrElse("")))
-
-out.close()
+    // TEST  fullName  file  line
+    cpg.method.filter(_.annotation.name(tests).nonEmpty).foreach(m =>
+      emit("TEST", m.fullName, m.filename, m.lineNumber.getOrElse("")))
+  } finally out.close()
+}
 ```
 
 ## functional-graph.json schema
@@ -132,8 +172,10 @@ out.close()
   `configured_by`, `tested_by`.
 - Every node: stable id, fully qualified name, file, line.
 - Every edge: `source` (`joern`, `graphify`, or `framework-rule`) and
-  `confidence` (`confirmed` or `inferred`). Joern `resolved` calls and Graphify
-  `EXTRACTED` edges are `confirmed`; everything else is `inferred`.
+  `confidence` (`confirmed` or `inferred`). Joern `internal` and `external` calls
+  and Graphify `EXTRACTED` edges are `confirmed`; `unresolved` calls and
+  everything else are `inferred`. A confirmed call to an interface method does
+  not confirm which implementation runs.
 
 ## Framework rules (Java/Spring)
 
@@ -151,7 +193,9 @@ mark them `inferred` unless source inspection confirms them:
   imply `reads`/`writes` to their `@Entity`'s `database_table`.
 - `@FeignClient` → `external_api` nodes; `@Value` and `@ConfigurationProperties`
   → `config_key` nodes with `configured_by` edges.
-- Methods called only from `TEST` methods → `tested_by` edges.
+- Methods reached from a `TEST` method, directly or through other calls →
+  `tested_by` edges.
+- Use `INHERITS` rows to link an interface method to its implementations.
 - Add equivalent rules for other frameworks actually present in the repo
   (Quarkus, Micronaut, gRPC, etc.); do not apply Spring rules blindly.
 
@@ -171,7 +215,8 @@ mark them `inferred` unless source inspection confirms them:
   `functional-graph.json`, `functional-graph.md`, `manifest.json`.
 - `functional-graph.md`: node/edge counts, Mermaid diagrams of the main flows,
   and a blind-spots list.
-- `.gitignore` entries for `.sdd/graphs/`, `.sdd/reports/`, `graphify-out/`.
+- `.gitignore` entries for `.sdd/graphs/`, `.sdd/joern/`, `.sdd/state/`,
+  `.sdd/reports/`, `graphify-out/`.
 
 ## Acceptance criteria
 
