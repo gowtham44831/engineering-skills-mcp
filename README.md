@@ -322,7 +322,7 @@ because agents will follow the instructions they read.
 
 ## Using the SDD and performance skills
 
-Three skills implement a spec-driven development workflow that runs inside the
+Six skills implement a spec-driven development workflow that runs inside the
 developer's own repository, not this server. They work with any agent that can
 fetch skill content — when one skill needs another, it tells the agent to call
 `get_skill` with that skill's ID.
@@ -333,17 +333,28 @@ fetch skill content — when one skill needs another, it tells the agent to call
 - `functional-graph` — builds `.sdd/graphs/<commit>/` in the developer's repo: a
   merged graph (Graphify + Joern + framework rules) of entry points, services,
   repositories, tables, topics, and tests.
-- `sdd-impact-plan` — given a Jira key or task text, produces `spec.md`,
-  `plan.md`, `tasks.md`, and an `impact-plan.md` where every claim cites a graph
-  edge plus `file:line`. It stops for review and never implements.
+- `sdd-specify`, `sdd-plan`, `sdd-tasks` — write `spec.md`, `plan.md` (plus
+  `research.md`, `data-model.md`, `contracts/`, `quickstart.md`), and
+  `tasks.md` in the GitHub Spec Kit format under `.sdd/features/<key>/`. The
+  Spec Kit templates and workflows are embedded in the skills, so developers do
+  not need to install Spec Kit.
+- `sdd-impact-plan` — given a Jira key or task text, orchestrates the skills
+  above and adds an `impact-plan.md` where every claim cites a graph edge plus
+  `file:line`. It stops for review and never implements.
 
 Two further skills are planned: `performance-analysis` (Prometheus metrics through
 an MCP server) and `memory-analysis` (JFR recording and heap dump analysis).
 
 Typical flow: ask the agent for `sdd-impact-plan` with a Jira key; it pulls in
-`sdd-prerequisites` and `functional-graph` itself via `get_skill`. Outputs land in
+`sdd-prerequisites` and `functional-graph` itself via `get_skill`, then runs
+`sdd-specify`, `sdd-plan`, and `sdd-tasks` in that order. Outputs land in
 `.sdd/` of the developer's repo, and the skills have the agent gitignore the
-generated graphs and reports.
+generated graphs and reports. If the repo has a constitution at
+`.sdd/constitution.md` or `.specify/memory/constitution.md`, `sdd-plan` checks
+the plan against it; otherwise that check is skipped.
+
+The spec/plan/tasks templates are adapted from GitHub Spec Kit 1.5.1 (MIT
+License) — see `THIRD_PARTY_NOTICES.md`.
 
 ## Adding an executable tool plugin
 

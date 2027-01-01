@@ -56,10 +56,13 @@ def test_lists_all_example_skills(registry: SkillRegistry) -> None:
         "functional-graph",
         "karate",
         "sdd-impact-plan",
+        "sdd-plan",
         "sdd-prerequisites",
+        "sdd-specify",
+        "sdd-tasks",
         "spring-boot",
     ]
-    assert result.count == 6
+    assert result.count == 9
     spring = next(s for s in result.skills if s.id == "spring-boot")
     assert spring.name == "Spring Boot Engineering"
     assert spring.version == "1.0.0"
@@ -82,6 +85,7 @@ def test_list_task_types(registry: SkillRegistry) -> None:
         "code_exploration",
         "code_review",
         "impact_analysis",
+        "planning",
         "specification",
         "test_generation",
     ]

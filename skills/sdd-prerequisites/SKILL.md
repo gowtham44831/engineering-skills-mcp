@@ -35,8 +35,6 @@ run the checks twice in one workflow — the calling skill runs this once at the
 3. **Check optional tools.** Warn and continue if missing — they never block:
    - `explainthisrepo --version` — orientation summaries; needs an LLM provider
      the developer configured.
-   - `specify version` — Spec Kit. `sdd-impact-plan` can write spec/plan/tasks
-     itself when Spec Kit is absent.
 4. **If a required tool is missing or fails:**
    - Stop. Do not continue with partial graphs and do not fall back to
      grep/search as a substitute.
@@ -63,21 +61,20 @@ graphify --version                  # verify
 # for this workflow — the agent invokes the CLI directly.
 
 # Joern (JDK 19 documented; set JOERN_JAVA_HOME if the project uses another JDK)
-# The download is about 1.7 GB. The installer may ask for a password to create
-# links in /usr/local/bin; skipping that still leaves a working Joern under ~/bin.
-curl -L "https://github.com/joernio/joern/releases/latest/download/joern-install.sh" -o joern-install.sh
-chmod u+x joern-install.sh
-./joern-install.sh --interactive    # installs under ~/bin/joern by default
+# About 1.7 GB. Install from a temp folder: the installer leaves its zip beside the script.
+JOERN_TMP=$(mktemp -d)
+curl -L "https://github.com/joernio/joern/releases/latest/download/joern-install.sh" -o "$JOERN_TMP/joern-install.sh"
+chmod u+x "$JOERN_TMP/joern-install.sh"
+"$JOERN_TMP/joern-install.sh" --interactive
+rm -rf "$JOERN_TMP"
+# If you declined the symlinks, add Joern to PATH (also in ~/.zshrc or ~/.bashrc), then restart the agent:
+export PATH="$HOME/bin/joern/joern-cli:$PATH"
 joern --version                     # verify
 
 # ExplainThisRepo (optional; needs an LLM provider key or Ollama)
 pipx install explainthisrepo        # or: uv tool install explainthisrepo
 explainthisrepo init                # developer configures the provider
 explainthisrepo --version           # verify
-
-# Spec Kit (optional; Python 3.11+ and uv)
-uv tool install specify-cli         # pin with ==<version> if reproducibility matters
-specify version                     # verify; old versions used --ai instead of --integration
 ```
 
 ## Engineering rules
